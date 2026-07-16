@@ -1,0 +1,368 @@
+# AgentVerse — Enterprise Multi-Agent AI Platform
+
+## Overview
+
+AgentVerse is an AI Operating System where multiple specialized AI agents collaborate to solve complex, multi-step tasks. Users interact with a single chat interface; behind the scenes, a Supervisor-Orchestrator architecture decomposes requests, spawns agents, manages workflows, and returns polished results.
+
+This plan covers the full-stack architecture, file structure, scaffolding strategy, and phased implementation roadmap.
+
+---
+
+## User Review Required
+
+> [!IMPORTANT]
+> **API Keys & External Services**: The platform requires API keys for OpenAI, Anthropic, Google (Gemini), Groq, LangSmith, and OAuth credentials (Google, GitHub). These will be read from `.env` files but not committed. You will need to supply these.
+
+> [!IMPORTANT]
+> **Database Services**: The architecture uses PostgreSQL, Redis, MongoDB, and Qdrant. The Docker Compose setup will handle all of these locally. Make sure Docker Desktop is running.
+
+> [!WARNING]
+> **Scope**: This is a production-grade platform with 14 specialized agents, a LangGraph workflow engine, a full Next.js frontend, and a FastAPI backend. The full build will be executed in phases. Phase 1 delivers the core working system; subsequent phases add advanced features.
+
+> [!CAUTION]
+> **npm/pip installs**: The scaffolding will install all dependencies automatically. This requires internet access and may take several minutes.
+
+---
+
+## Open Questions
+
+> [!IMPORTANT]
+> **LLM Provider for Initial Demo**: Which LLM provider should power the agents by default out of the box? OpenAI GPT-4o is the most capable but requires a paid API key. Gemini Flash is the most cost-effective. I will default to **OpenAI GPT-4o** with an easy swap mechanism.
+
+> [!NOTE]
+> **Agent Execution**: Real agent execution (browsing, code running, email sending) requires live API credentials. The platform will be built with real tool implementations but gracefully fall back to "simulated" mode when credentials are absent, so the UI/UX works end-to-end for demo purposes without full credentials.
+
+---
+
+## Architecture Overview
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                        AgentVerse Platform                       │
+│                                                                   │
+│  ┌──────────────┐    WebSocket/SSE    ┌─────────────────────┐   │
+│  │  Next.js UI  │◄──────────────────►│   FastAPI Backend   │   │
+│  │  (Port 3000) │                     │   (Port 8000)       │   │
+│  └──────────────┘                     └─────────────────────┘   │
+│                                               │                   │
+│                               ┌───────────────┼───────────────┐  │
+│                               │               │               │  │
+│                        ┌──────▼──────┐  ┌────▼────┐  ┌──────▼┐ │
+│                         │  LangGraph  │  │ Qdrant  │  │ Redis │  │
+│                         │  Workflows  │  │  VDB    │  │ Cache │  │
+│                        └─────────────┘  └─────────┘  └───────┘  │
+│                               │                                   │
+│                    ┌──────────▼───────────┐                      │
+│                    │   Agent Ecosystem     │                      │
+│                    │  ┌───────────────┐   │                      │
+│                    │  │  Supervisor   │   │                      │
+│                    │  └──────┬────────┘   │                      │
+│                    │         │            │                      │
+│                    │  ┌──────▼────────┐   │                      │
+│                    │  │   Planner     │   │                      │
+│                    │  └──────┬────────┘   │                      │
+│                    │         │            │                      │
+│             ┌──────┴─────────┴──────────┐ │                      │
+│             │ Research│Writer│Coder│...  │ │                      │
+│             └─────────────────────────── ┘ │                      │
+│                    └──────────────────────┘                      │
+│                                                                   │
+│  ┌─────────┐  ┌──────────┐  ┌──────────┐  ┌──────────────────┐  │
+│  │ Postgres│  │  MongoDB │  │  Redis   │  │     Qdrant        │  │
+│  │  (RDBMS)│  │  (Docs)  │  │  (Cache) │  │  (Vector Store)   │  │
+│  └─────────┘  └──────────┘  └──────────┘  └──────────────────┘  │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Project Structure
+
+```
+agentverse/
+├── backend/                          # FastAPI + LangGraph
+│   ├── api/
+│   │   ├── routes/
+│   │   │   ├── agents.py             # Agent management endpoints
+│   │   │   ├── workflows.py          # Workflow CRUD & execution
+│   │   │   ├── chat.py               # Chat & streaming
+│   │   │   ├── memory.py             # Memory explorer
+│   │   │   ├── files.py              # File upload/management
+│   │   │   ├── auth.py               # Authentication
+│   │   │   └── admin.py              # Admin dashboard
+│   │   ├── dependencies.py
+│   │   └── middleware.py
+│   ├── agents/
+│   │   ├── base.py                   # BaseAgent abstract class
+│   │   ├── supervisor.py             # Supervisor Agent
+│   │   ├── planner.py                # Planner Agent
+│   │   ├── research.py               # Research Agent
+│   │   ├── writer.py                 # Writer Agent
+│   │   ├── coder.py                  # Coding Agent
+│   │   ├── reviewer.py               # Reviewer Agent
+│   │   ├── memory_agent.py           # Memory Agent
+│   │   ├── tool_agent.py             # Tool Agent
+│   │   ├── browser_agent.py          # Browser Agent
+│   │   ├── file_agent.py             # File Agent
+│   │   ├── image_agent.py            # Image Generation Agent
+│   │   ├── presentation_agent.py     # Presentation Agent
+│   │   ├── email_agent.py            # Email Agent
+│   │   └── calendar_agent.py         # Calendar Agent
+│   ├── core/
+│   │   ├── config.py                 # Settings (pydantic-settings)
+│   │   ├── logging.py                # Structured logging
+│   │   └── security.py              # JWT + OAuth
+│   ├── workflows/
+│   │   ├── graph.py                  # LangGraph state machine
+│   │   ├── nodes.py                  # Graph nodes
+│   │   ├── edges.py                  # Conditional edges
+│   │   └── state.py                  # WorkflowState models
+│   ├── memory/
+│   │   ├── short_term.py             # Redis memory
+│   │   ├── conversation.py           # PostgreSQL conv memory
+│   │   ├── semantic.py               # Qdrant vector memory
+│   │   └── document.py               # MongoDB doc memory
+│   ├── tools/
+│   │   ├── base.py                   # BaseTool
+│   │   ├── search.py                 # Google Search
+│   │   ├── browser.py                # Web browser
+│   │   ├── github.py                 # GitHub
+│   │   ├── python_exec.py            # Python execution
+│   │   ├── sql.py                    # SQL database
+│   │   ├── filesystem.py             # File system
+│   │   ├── pdf_reader.py             # PDF reader
+│   │   ├── image_gen.py              # Image generator
+│   │   ├── email_tool.py             # Email
+│   │   ├── calendar_tool.py          # Calendar
+│   │   ├── weather.py                # Weather
+│   │   └── calculator.py             # Calculator
+│   ├── providers/
+│   │   ├── base.py                   # LLMProvider abstract
+│   │   ├── openai.py                 # OpenAI
+│   │   ├── anthropic.py              # Anthropic
+│   │   ├── gemini.py                 # Google Gemini
+│   │   ├── groq.py                   # Groq
+│   │   ├── ollama.py                 # Ollama
+│   │   └── factory.py                # Provider factory
+│   ├── database/
+│   │   ├── postgres.py               # PostgreSQL session
+│   │   ├── redis.py                  # Redis client
+│   │   ├── mongodb.py                # MongoDB client
+│   │   └── qdrant.py                 # Qdrant client
+│   ├── models/
+│   │   ├── agent.py                  # Agent ORM + Pydantic
+│   │   ├── workflow.py               # Workflow ORM + Pydantic
+│   │   ├── message.py                # Message types
+│   │   ├── task.py                   # Task + TaskResult
+│   │   ├── memory.py                 # Memory models
+│   │   └── user.py                   # User + Auth
+│   ├── services/
+│   │   ├── agent_service.py          # Agent business logic
+│   │   ├── workflow_service.py       # Workflow service
+│   │   ├── memory_service.py         # Memory service
+│   │   └── file_service.py           # File service
+│   ├── repositories/
+│   │   ├── agent_repo.py
+│   │   ├── workflow_repo.py
+│   │   ├── message_repo.py
+│   │   └── user_repo.py
+│   ├── main.py                       # FastAPI app entry
+│   ├── requirements.txt
+│   └── Dockerfile
+│
+├── frontend/                         # Next.js 14 App Router
+│   ├── src/
+│   │   ├── app/
+│   │   │   ├── layout.tsx
+│   │   │   ├── page.tsx              # Landing / redirect
+│   │   │   ├── (auth)/
+│   │   │   │   ├── login/page.tsx
+│   │   │   │   └── register/page.tsx
+│   │   │   └── dashboard/
+│   │   │       ├── layout.tsx        # Dashboard shell
+│   │   │       ├── page.tsx          # Main chat
+│   │   │       ├── workflows/page.tsx
+│   │   │       ├── agents/page.tsx
+│   │   │       ├── memory/page.tsx
+│   │   │       ├── files/page.tsx
+│   │   │       ├── history/page.tsx
+│   │   │       └── admin/page.tsx
+│   │   ├── components/
+│   │   │   ├── chat/
+│   │   │   │   ├── ChatInterface.tsx
+│   │   │   │   ├── MessageBubble.tsx
+│   │   │   │   ├── StreamingMessage.tsx
+│   │   │   │   └── ChatInput.tsx
+│   │   │   ├── workflow/
+│   │   │   │   ├── WorkflowGraph.tsx # React Flow canvas
+│   │   │   │   ├── AgentNode.tsx
+│   │   │   │   ├── ExecutionTimeline.tsx
+│   │   │   │   └── WorkflowStatus.tsx
+│   │   │   ├── agents/
+│   │   │   │   ├── AgentCard.tsx
+│   │   │   │   ├── AgentConfig.tsx
+│   │   │   │   └── AgentGrid.tsx
+│   │   │   ├── memory/
+│   │   │   │   ├── MemoryExplorer.tsx
+│   │   │   │   └── KnowledgeGraph.tsx
+│   │   │   ├── ui/                   # shadcn/ui components
+│   │   │   └── layout/
+│   │   │       ├── Sidebar.tsx
+│   │   │       ├── Header.tsx
+│   │   │       └── MobileNav.tsx
+│   │   ├── hooks/
+│   │   │   ├── useWebSocket.ts
+│   │   │   ├── useWorkflow.ts
+│   │   │   └── useAgent.ts
+│   │   ├── lib/
+│   │   │   ├── api.ts                # API client
+│   │   │   ├── auth.ts               # Auth helpers
+│   │   │   └── utils.ts
+│   │   ├── store/
+│   │   │   └── index.ts              # Zustand store
+│   │   └── types/
+│   │       └── index.ts
+│   ├── package.json
+│   ├── tailwind.config.ts
+│   ├── next.config.ts
+│   └── Dockerfile
+│
+├── docker/
+│   ├── docker-compose.yml            # Dev environment
+│   ├── docker-compose.prod.yml       # Production
+│   └── nginx/
+│       └── nginx.conf
+│
+├── docs/
+│   ├── architecture.md
+│   ├── api.md
+│   ├── agents.md
+│   ├── deployment.md
+│   └── developer-guide.md
+│
+├── .env.example
+├── .gitignore
+└── README.md
+```
+
+---
+
+## Proposed Changes (Phased Execution)
+
+### Phase 1 — Foundation & Infrastructure
+
+#### [NEW] docker/docker-compose.yml
+Full Docker Compose with PostgreSQL, Redis, MongoDB, Qdrant services.
+
+#### [NEW] .env.example
+Template for all required environment variables.
+
+#### [NEW] backend/requirements.txt
+All Python dependencies.
+
+#### [NEW] backend/core/config.py
+Pydantic Settings with all configuration.
+
+#### [NEW] backend/database/*.py
+Database connection modules for all 4 databases.
+
+---
+
+### Phase 2 — Backend Core
+
+#### [NEW] backend/models/*.py
+All Pydantic + SQLAlchemy models.
+
+#### [NEW] backend/providers/*.py
+LLM provider abstraction layer (OpenAI, Anthropic, Gemini, Groq, Ollama).
+
+#### [NEW] backend/tools/*.py
+All 15 tools as modular, independently testable classes.
+
+#### [NEW] backend/memory/*.py
+Four-layer memory system.
+
+---
+
+### Phase 3 — Agent Ecosystem
+
+#### [NEW] backend/agents/base.py
+BaseAgent abstract class with standard interface.
+
+#### [NEW] backend/agents/*.py
+All 14 specialized agents.
+
+#### [NEW] backend/workflows/graph.py
+LangGraph state machine with all node types.
+
+---
+
+### Phase 4 — API Layer
+
+#### [NEW] backend/main.py
+FastAPI application with WebSocket, SSE, REST endpoints.
+
+#### [NEW] backend/api/routes/*.py
+All API routes.
+
+---
+
+### Phase 5 — Frontend
+
+#### [NEW] frontend/ (Next.js 14 App)
+Full dashboard with:
+- Chat interface with streaming
+- React Flow workflow visualization
+- Agent management grid
+- Memory explorer
+- File upload zone
+- Dark mode glassmorphism design
+- Framer Motion animations
+
+---
+
+### Phase 6 — Integration & Polish
+
+#### [NEW] README.md
+Full documentation with setup guide.
+
+#### [NEW] docs/*.md
+Architecture, API, deployment, and developer guides.
+
+---
+
+## Verification Plan
+
+### Automated Tests
+```bash
+# Backend tests
+cd backend && pytest tests/ -v
+
+# Frontend build check
+cd frontend && npm run build
+```
+
+### Manual Verification
+1. Run `docker-compose up -d` to start all databases
+2. Run `uvicorn main:app --reload` in backend/
+3. Run `npm run dev` in frontend/
+4. Open http://localhost:3000
+5. Type a test message and verify the workflow visualization activates
+6. Check agent status panel shows agents transitioning states
+7. Verify streaming response appears in chat
+
+---
+
+## Implementation Order
+
+| Phase | Scope | Est. Files |
+|-------|-------|------------|
+| 1 | Docker + Config + Database | ~12 files |
+| 2 | Models + Providers + Tools | ~25 files |
+| 3 | Agents + Workflows | ~20 files |
+| 4 | FastAPI + Routes + WebSocket | ~15 files |
+| 5 | Next.js Frontend (full UI) | ~35 files |
+| 6 | Docs + README | ~8 files |
+
+**Total**: ~115 production files
+
